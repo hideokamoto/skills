@@ -65,8 +65,11 @@ output=$(mktemp)
 trap 'rm -f "$scratch_index" "$output"' EXIT
 
 # Tree of the whole working tree, untracked files included, built on a copy of the index.
+# cp -p keeps the index's mtime. Git re-reads a file whose mtime is not older than the
+# index; a copy with a new mtime would make an edit that keeps the size within the same
+# second look unchanged.
 working_tree() {
-	cp "$(git rev-parse --git-path index)" "$scratch_index"
+	cp -p "$(git rev-parse --git-path index)" "$scratch_index"
 	GIT_INDEX_FILE="$scratch_index" sh -c 'git add -A && git write-tree'
 }
 tree=$(working_tree)
