@@ -118,8 +118,14 @@ git -C "$repo" worktree add -q "$work/wt" -b wt 2>/dev/null
 echo 'exit 1' >"$work/wt/test.sh"
 run_gate "$repo" "{\"stop_hook_active\":false,\"cwd\":\"$work/wt\"}"
 check "failing change in a worktree exits 2" 2 "$status"
-check "worktree state is kept apart" "red" \
-	"$(cut -d' ' -f1 "$(git -C "$work/wt" rev-parse --path-format=absolute --git-path agent-guardrails-gate)")"
+wt_state=$(git -C "$work/wt" rev-parse --path-format=absolute --git-path agent-guardrails-gate)
+check "worktree state is kept apart" "red" "$(cut -d' ' -f1 "$wt_state" 2>/dev/null)"
+if [ "$(cut -d' ' -f1 "$wt_state" 2>/dev/null)" != red ]; then
+	git --version
+	find "$work" -name 'agent-guardrails-gate*' -path '*.git*' -exec sh -c 'echo "$1: $(head -c 60 "$1")"' _ {} \;
+	echo "stdout: $stdout"
+	tail -n 20 "$work/stderr"
+fi
 
 # 12. Files that change while the gate runs: the result is not recorded for the old tree.
 echo 'date +%s%N >stamp.txt; exit 0' >"$repo/test.sh"
