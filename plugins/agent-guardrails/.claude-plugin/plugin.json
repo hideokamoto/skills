@@ -1,0 +1,7 @@
+{
+  "name": "agent-guardrails",
+  "displayName": "Agent guardrails",
+  "description": "A Stop hook that keeps Claude from ending its turn while the repository's gate command fails, and a checker for .claude/settings.json mistakes that Claude Code accepts silently. A repository opts in with .claude/guardrails.json.",
+  "author": { "name": "Hidetaka Okamoto" },
+  "license": "MIT"
+}

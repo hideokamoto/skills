@@ -39,6 +39,22 @@ npx skills add hideokamoto/skills --list
 
 `<skill-name>` には `wordpress-handbook` / `circleci-cli` / `cursor-chunk-sidecar-setup` / `claude-web-chunk-sidecar-setup` / `export-session-log` / `dialogic-learning-style` / `research-handoff` / `stop-and-align` / `npm-circleci-release-setup` のいずれかが入ります。
 
+## プラグイン
+
+Claude Code のプラグインは `plugins/` に置き、[`.claude-plugin/marketplace.json`](./.claude-plugin/marketplace.json) に載せています。上のスキルと違い、Claude Code でしか動きません。
+
+| プラグイン | 説明 | ライセンス |
+|--------|-------------|---------|
+| [`agent-guardrails`](./plugins/agent-guardrails/) | リポジトリのゲートのコマンドが失敗している間、Claude がターンを終えられないようにする Stop hook と、Claude Code がエラーを出さずに受け入れてしまう `.claude/settings.json` の誤り（発火しない hook、広すぎる permission ルール）の検査。リポジトリは `.claude/guardrails.json` を置いて有効にする。 | MIT |
+
+Claude Code（2.1.275 以降）では:
+
+```
+/plugin install agent-guardrails --marketplace hideokamoto/skills
+```
+
+クラウドのセッション（Claude Code on the web）では、[claude.ai/customize/plugins](https://claude.ai/customize/plugins) で `hideokamoto/skills` のマーケットプレイスを追加して `agent-guardrails` を入れ、新しいセッションを始めます。リポジトリの `.claude/settings.json` に書いたマーケットプレイスは、クラウドのセッションでは追加されません。
+
 ## ライセンス
 
 このリポジトリ自体のファイルは [MIT](./LICENSE)。各スキルの個別ライセンスは、それぞれの `SKILL.md` を参照してください。

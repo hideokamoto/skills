@@ -1,0 +1,12 @@
+{
+  "name": "hideokamoto",
+  "description": "Claude Code plugins by Hidetaka Okamoto",
+  "owner": { "name": "Hidetaka Okamoto" },
+  "plugins": [
+    {
+      "name": "agent-guardrails",
+      "source": "./plugins/agent-guardrails",
+      "description": "Stop-hook gate and .claude/settings.json checker for repositories that opt in with .claude/guardrails.json"
+    }
+  ]
+}

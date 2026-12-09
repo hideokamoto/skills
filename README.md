@@ -39,6 +39,22 @@ npx skills add hideokamoto/skills --list
 
 Where `<skill-name>` is one of `wordpress-handbook`, `circleci-cli`, `cursor-chunk-sidecar-setup`, `claude-web-chunk-sidecar-setup`, `export-session-log`, `dialogic-learning-style`, `research-handoff`, `stop-and-align`, or `npm-circleci-release-setup`.
 
+## Plugins
+
+Claude Code plugins live under `plugins/` and are listed in [`.claude-plugin/marketplace.json`](./.claude-plugin/marketplace.json). Unlike the skills above, they work only in Claude Code.
+
+| Plugin | Description | License |
+|--------|-------------|---------|
+| [`agent-guardrails`](./plugins/agent-guardrails/) | A Stop hook that keeps Claude from ending its turn while the repository's gate command fails, and a checker for `.claude/settings.json` mistakes that Claude Code accepts silently (hooks that never fire, permission rules that match too much). A repository opts in with `.claude/guardrails.json`. | MIT |
+
+In Claude Code (2.1.275 or later):
+
+```
+/plugin install agent-guardrails --marketplace hideokamoto/skills
+```
+
+In a cloud session (Claude Code on the web), add the `hideokamoto/skills` marketplace at [claude.ai/customize/plugins](https://claude.ai/customize/plugins), install `agent-guardrails`, then start a new session. A marketplace listed in a repository's `.claude/settings.json` is not added in cloud sessions.
+
 ## License
 
 [MIT](./LICENSE) for this repository's own files. See each skill's `SKILL.md` for its individual license.
