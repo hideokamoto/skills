@@ -7,7 +7,26 @@
 # every repository is safe.
 set -euo pipefail
 
-root=${CLAUDE_PROJECT_DIR:-$PWD}
+input=$(cat)
+
+# The input's cwd follows Claude into a worktree and after a cd; CLAUDE_PROJECT_DIR stays
+# where the session started, which in a cloud session with several repositories is the
+# directory above the clones.
+cwd=
+if command -v node >/dev/null 2>&1; then
+	cwd=$(printf '%s' "$input" | node -e '
+let s = "";
+process.stdin.on("data", (d) => (s += d)).on("end", () => {
+  try {
+    const c = JSON.parse(s).cwd;
+    if (typeof c === "string") process.stdout.write(c);
+  } catch {}
+});
+') || cwd=
+fi
+start=${cwd:-${CLAUDE_PROJECT_DIR:-$PWD}}
+[ -d "$start" ] || start=${CLAUDE_PROJECT_DIR:-$PWD}
+root=$(git -C "$start" rev-parse --show-toplevel 2>/dev/null || echo "$start")
 config="$root/.claude/guardrails.json"
 [ -f "$config" ] || exit 0
 cd "$root"
@@ -33,7 +52,6 @@ if ! git rev-parse --git-dir >/dev/null 2>&1; then
 fi
 
 # stop_hook_active is true when Claude is already continuing because of a Stop hook.
-input=$(cat)
 compact=${input//[[:space:]]/}
 case "$compact" in
 *'"stop_hook_active":true'*) stop_hook_active=true ;;
@@ -41,14 +59,17 @@ case "$compact" in
 esac
 
 state_file=$(git rev-parse --git-path agent-guardrails-gate)
-log_file=$(git rev-parse --git-path agent-guardrails-gate.log)
+log_file=$(git rev-parse --path-format=absolute --git-path agent-guardrails-gate.log)
 scratch_index=$(mktemp)
 output=$(mktemp)
 trap 'rm -f "$scratch_index" "$output"' EXIT
 
 # Tree of the whole working tree, untracked files included, built on a copy of the index.
-cp "$(git rev-parse --git-path index)" "$scratch_index"
-tree=$(GIT_INDEX_FILE="$scratch_index" sh -c 'git add -A && git write-tree')
+working_tree() {
+	cp "$(git rev-parse --git-path index)" "$scratch_index"
+	GIT_INDEX_FILE="$scratch_index" sh -c 'git add -A && git write-tree'
+}
+tree=$(working_tree)
 
 base_ref=$(git symbolic-ref -q --short refs/remotes/origin/HEAD || echo origin/main)
 base_tree=$(git rev-parse --verify --quiet "$base_ref^{tree}" || true)
@@ -66,8 +87,8 @@ if [ "$state" = "red $tree" ] && [ "$stop_hook_active" = true ]; then
 	exit 0
 fi
 
-# Settings are checked only when this turn's tree changes .claude/, so a problem that is
-# already on the base branch does not block unrelated work.
+# Settings are checked only when .claude/ differs from the default branch, so a problem
+# that is already on the default branch does not block unrelated work.
 settings_changed=yes
 if [ -n "$base_tree" ] && git diff --quiet "$base_tree" "$tree" -- .claude; then
 	settings_changed=
@@ -99,12 +120,20 @@ run_gate() {
 	fi
 }
 
+# A result is recorded only for the tree that was checked. If files changed while the gate
+# ran, the next stop checks again.
+record() {
+	if [ "$(working_tree)" = "$tree" ]; then
+		echo "$1 $tree" >"$state_file"
+	fi
+}
+
 if run_gate >"$output" 2>&1; then
-	echo "green $tree" >"$state_file"
+	record green
 	exit 0
 fi
 
-echo "red $tree" >"$state_file"
+record red
 cp "$output" "$log_file"
 
 # Claude Code treats exit 2 with empty stdout and "No such file" or "can't open" in stderr

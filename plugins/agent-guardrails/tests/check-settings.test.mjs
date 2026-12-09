@@ -91,3 +91,44 @@ test("a hook script under the project that is missing or not executable is an er
   assert.match(errors[0], /missing\.sh" does not exist/);
   assert.match(errors[1], /plain\.sh" is not executable/);
 });
+
+test("a regex matcher that matches the tool name passes", () => {
+  const { errors } = checkSettings({ hooks: { PreToolUse: [{ matcher: "Bash(.*)", hooks: [] }] } }, root);
+  assert.deepEqual(errors, []);
+});
+
+test("an invalid regex matcher is an error", () => {
+  const { errors } = checkSettings({ hooks: { PreToolUse: [{ matcher: "Bash(", hooks: [] }] } }, root);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /not a valid regular expression/);
+});
+
+test("a fully quoted hook path with spaces is read whole", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "check-settings-space-"));
+  fs.mkdirSync(path.join(dir, "my scripts"));
+  const script = path.join(dir, "my scripts", "gate.sh");
+  fs.writeFileSync(script, "exit 0\n");
+  fs.chmodSync(script, 0o755);
+  const settings = {
+    hooks: { Stop: [{ hooks: [{ type: "command", command: '"$CLAUDE_PROJECT_DIR/my scripts/gate.sh"' }] }] },
+  };
+  assert.deepEqual(checkSettings(settings, dir).errors, []);
+  fs.chmodSync(script, 0o644);
+  assert.match(checkSettings(settings, dir).errors[0], /"my scripts\/gate.sh" is not executable/);
+});
+
+test("the CLI runs from a path with spaces", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "check settings cli-"));
+  const copy = path.join(dir, "check-settings.mjs");
+  fs.copyFileSync(new URL("../scripts/check-settings.mjs", import.meta.url), copy);
+  const repo = path.join(dir, "repo");
+  fs.mkdirSync(path.join(repo, ".claude"), { recursive: true });
+  fs.writeFileSync(
+    path.join(repo, ".claude", "settings.json"),
+    JSON.stringify({ permissions: { deny: ["Bash(*deploy*)"] } }),
+  );
+  const run = spawnSync(process.execPath, [copy, repo], { encoding: "utf8" });
+  assert.equal(run.status, 1);
+  assert.match(run.stdout, /1 error\(s\)/);
+});

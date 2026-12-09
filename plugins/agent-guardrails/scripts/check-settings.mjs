@@ -11,6 +11,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const TOOL_EVENTS = new Set([
   "PreToolUse",
@@ -72,12 +73,23 @@ export function checkSettings(settings, root) {
               );
             }
           }
-        } else if (/^[A-Z][A-Za-z]*\(/.test(matcher)) {
-          errors.push(
-            `${where}.matcher: "${matcher}" looks like a permission rule. A matcher is matched ` +
-              `against the tool name only, so this one never fires. Put the tool name in ` +
-              `"matcher" and the rule in the handler's "if" field.`,
-          );
+        } else {
+          let regex;
+          try {
+            regex = new RegExp(matcher);
+          } catch (e) {
+            errors.push(`${where}.matcher: "${matcher}" is not a valid regular expression, so this hook never fires.`);
+          }
+          // "Bash(git commit*)" is read as a regex that needs text after "Bash", so it never
+          // matches the tool name. "Bash(.*)" does match "Bash" and is left alone.
+          const tool = matcher.match(/^([A-Z][A-Za-z]*)\(/)?.[1];
+          if (regex && tool && !regex.test(tool)) {
+            errors.push(
+              `${where}.matcher: "${matcher}" looks like a permission rule. A matcher is matched ` +
+                `against the tool name only, and this one does not match "${tool}", so it never ` +
+                `fires. Put the tool name in "matcher" and the rule in the handler's "if" field.`,
+            );
+          }
         }
         const named = TASK_TOOLS.filter((t) => new RegExp(`\\b${t}\\b`).test(matcher));
         if (named.length > 0 && env.CLAUDE_CODE_ENABLE_TODO_TOOLS !== "1") {
@@ -102,7 +114,10 @@ export function checkSettings(settings, root) {
 
       for (const [j, handler] of (group.hooks ?? []).entries()) {
         if (handler.type !== "command" || typeof handler.command !== "string") continue;
-        const m = handler.command.match(/^"?\$\{?CLAUDE_PROJECT_DIR\}?"?(\/[^\s"]+)/);
+        // "$CLAUDE_PROJECT_DIR/a b/x.sh" (quoted as a whole), "$CLAUDE_PROJECT_DIR"/x.sh, or unquoted.
+        const m =
+          handler.command.match(/^"\$\{?CLAUDE_PROJECT_DIR\}?(\/[^"]+)"/) ??
+          handler.command.match(/^"?\$\{?CLAUDE_PROJECT_DIR\}?"?(\/[^\s"]+)/);
         if (!m) continue;
         const script = path.join(root, m[1]);
         if (!fs.existsSync(script)) {
@@ -142,6 +157,15 @@ function main() {
   return errors.length > 0 ? 1 : 0;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+function isMain() {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) {
   process.exitCode = main();
 }

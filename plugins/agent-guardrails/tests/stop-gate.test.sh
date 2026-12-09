@@ -36,10 +36,11 @@ new_repo() {
 	)
 }
 
+# run_gate DIR INPUT [PROJECT_DIR]: runs the hook from DIR. CLAUDE_PROJECT_DIR defaults to DIR.
 run_gate() {
-	local dir=$1 input=$2
+	local dir=$1 input=$2 project=${3:-$1}
 	set +e
-	stdout=$(cd "$dir" && printf '%s' "$input" | CLAUDE_PROJECT_DIR="$dir" CLAUDE_PLUGIN_ROOT="$plugin_root" "$gate" 2>"$work/stderr")
+	stdout=$(cd "$dir" && printf '%s' "$input" | CLAUDE_PROJECT_DIR="$project" CLAUDE_PLUGIN_ROOT="$plugin_root" "$gate" 2>"$work/stderr")
 	status=$?
 	set -e
 }
@@ -97,6 +98,36 @@ check "fixed settings exits 0" 0 "$status"
 echo '{}' >"$repo/.claude/guardrails.json"
 run_gate "$repo" '{"stop_hook_active":false}'
 check "guardrails.json without gate exits 1" 1 "$status"
+
+echo '{"gate": "sh test.sh"}' >"$repo/.claude/guardrails.json"
+
+# 10. A cloud session with several repositories starts above the clones. The input's cwd
+#     names the repository Claude is working in, so the gate runs there.
+mkdir -p "$repo/src"
+echo 'exit 1' >"$repo/test.sh"
+run_gate "$work" "{\"stop_hook_active\":false,\"cwd\":\"$repo/src\"}" "$work"
+check "cwd inside a repository below CLAUDE_PROJECT_DIR runs its gate" 2 "$status"
+echo 'exit 0' >"$repo/test.sh"
+run_gate "$work" "{\"stop_hook_active\":false,\"cwd\":\"$work\"}" "$work"
+check "cwd without guardrails.json exits 0" 0 "$status"
+
+# 11. A worktree: the gate checks the worktree, not the checkout CLAUDE_PROJECT_DIR names,
+#     and keeps its state in the worktree's git directory.
+git -C "$repo" add -A && git -C "$repo" -c user.email=t@t -c user.name=t commit -q -m wip
+git -C "$repo" worktree add -q "$work/wt" -b wt 2>/dev/null
+echo 'exit 1' >"$work/wt/test.sh"
+run_gate "$repo" "{\"stop_hook_active\":false,\"cwd\":\"$work/wt\"}"
+check "failing change in a worktree exits 2" 2 "$status"
+check "worktree state is kept apart" "red" \
+	"$(cut -d' ' -f1 "$(git -C "$work/wt" rev-parse --path-format=absolute --git-path agent-guardrails-gate)")"
+
+# 12. Files that change while the gate runs: the result is not recorded for the old tree.
+echo 'date +%s%N >stamp.txt; exit 0' >"$repo/test.sh"
+rm -f "$repo/.git/agent-guardrails-gate"
+run_gate "$repo" '{"stop_hook_active":false}'
+check "a tree that changed during the gate exits 0" 0 "$status"
+check "a tree that changed during the gate records nothing" no \
+	"$([ -e "$repo/.git/agent-guardrails-gate" ] && echo yes || echo no)"
 
 if [ "$failures" -gt 0 ]; then
 	echo "$failures check(s) failed"
