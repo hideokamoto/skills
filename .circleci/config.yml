@@ -15,6 +15,10 @@ executors:
     resource_class: small
 
 jobs:
+  # Required status check on main. Renovate PRs merge once this passes.
+  all-tests-passed:
+    type: no-op
+
   frontmatter:
     executor: python
     steps:
@@ -69,3 +73,8 @@ workflows:
       - plugins
       - agent-guardrails-tests
       - wordpress-handbook-smoke
+      - all-tests-passed:
+          requires:
+            - frontmatter
+            - readme-consistency
+            - wordpress-handbook-smoke
