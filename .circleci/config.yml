@@ -1,12 +1,17 @@
 version: 2.1
 
 # CI for this repository. The check scripts live under .github/scripts and
-# need only Python 3 (validate_skills.py also needs pyyaml).
+# need only Python 3 (validate_skills.py also needs pyyaml). The agent-guardrails
+# plugin's tests need bash, git and Node.js.
 
 executors:
   python:
     docker:
       - image: cimg/python:3.12
+    resource_class: small
+  node:
+    docker:
+      - image: cimg/node:lts
     resource_class: small
 
 jobs:
@@ -29,6 +34,25 @@ jobs:
           name: Check README lists every skill
           command: python3 .github/scripts/check_readme_consistency.py
 
+  plugins:
+    executor: python
+    steps:
+      - checkout
+      - run:
+          name: Check every plugin is in the marketplace and both READMEs
+          command: python3 .github/scripts/check_plugins.py
+
+  agent-guardrails-tests:
+    executor: node
+    steps:
+      - checkout
+      - run:
+          name: Stop gate tests
+          command: bash plugins/agent-guardrails/tests/stop-gate.test.sh
+      - run:
+          name: Settings check tests
+          command: node --test plugins/agent-guardrails/tests/check-settings.test.mjs
+
   wordpress-handbook-smoke:
     executor: python
     steps:
@@ -42,4 +66,6 @@ workflows:
     jobs:
       - frontmatter
       - readme-consistency
+      - plugins
+      - agent-guardrails-tests
       - wordpress-handbook-smoke
