@@ -19,6 +19,7 @@ This repository is the canonical source for the skills listed here.
 | [`research-handoff`](./skills/research-handoff/) | For research/analysis requests: declares who owns the conclusion, the assumed prior knowledge, and how to hand it over before starting, then checks the deliverable's format with a script (`check_handoff.py`). Also re-delivers when the reader says it is hard to follow. | MIT |
 | [`stop-and-align`](./skills/stop-and-align/) | When the user rejects or corrects the previous output, stops new work, states the current understanding of the request, and waits for confirmation. | MIT |
 | [`npm-circleci-release-setup`](./skills/npm-circleci-release-setup/) | Sets up CircleCI validate / npm publish pipelines for an npm library via the hideokamoto/circleci-configurations config-source approach, with semantic-release, npm Trusted Publisher (trustci) and commitlint + husky, following a fixed step order with user-confirmation stops. | MIT |
+| [`stripe-subscription-cancellation`](./skills/stripe-subscription-cancellation/) | Design decisions for cancelling Stripe subscriptions: when the subscription ends (immediately, at period end, or manually by support), what to do about refunds and terms, and where post-cancellation cleanup runs so that dashboard and unpaid cancellations are covered too. Written in Japanese. | MIT |
 
 Each skill directory may carry its own `license` field in `SKILL.md`'s frontmatter; where it differs from this repository's top-level [LICENSE](./LICENSE) (MIT), the skill directory's own license governs that skill.
 
@@ -37,7 +38,7 @@ npx skills add hideokamoto/skills --skill <skill-name>
 npx skills add hideokamoto/skills --list
 ```
 
-Where `<skill-name>` is one of `wordpress-handbook`, `circleci-cli`, `cursor-chunk-sidecar-setup`, `claude-web-chunk-sidecar-setup`, `export-session-log`, `dialogic-learning-style`, `research-handoff`, `stop-and-align`, or `npm-circleci-release-setup`.
+Where `<skill-name>` is one of `wordpress-handbook`, `circleci-cli`, `cursor-chunk-sidecar-setup`, `claude-web-chunk-sidecar-setup`, `export-session-log`, `dialogic-learning-style`, `research-handoff`, `stop-and-align`, `npm-circleci-release-setup`, or `stripe-subscription-cancellation`.
 
 ## Plugins
 
