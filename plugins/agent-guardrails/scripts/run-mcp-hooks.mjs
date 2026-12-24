@@ -90,16 +90,19 @@ function parseOutput(stdout, event) {
   return output;
 }
 
+/** A failure blocks only for a hook that asks for it, as in Claude Code. */
+function failure({ repo, handler }, what) {
+  const args = [handler.args].flat().filter((arg) => typeof arg === "string");
+  const text = `${repo}: ${[handler.command, ...args].join(" ")}: ${what}`;
+  return handler.onFailure === "block" ? { output: { decision: "block", reason: text } } : { error: text };
+}
+
 function runHook({ repo, handler, env }, input, cwd, event) {
   const seconds = Math.min(handler.timeout ?? MAX_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS);
-  const name = `${repo}: ${[handler.command].concat(handler.args ?? []).join(" ")}`;
   const unsupported = UNSUPPORTED.find((field) => handler[field]);
-  if (unsupported) return { error: `${name}: not run, "${unsupported}" is not supported` };
+  if (unsupported) return { error: `${repo}: ${handler.command}: not run, "${unsupported}" is not supported` };
 
-  const failed = (what) =>
-    handler.onFailure === "block"
-      ? { output: { decision: "block", reason: `${name}: ${what}` } }
-      : { error: `${name}: ${what}` };
+  const failed = (what) => failure({ repo, handler }, what);
   if (handler.args !== undefined && !(Array.isArray(handler.args) && handler.args.every((arg) => typeof arg === "string"))) {
     return failed("args must be a list of strings");
   }
@@ -215,7 +218,7 @@ async function main() {
   const workdir = cwd && fs.existsSync(cwd) ? cwd : projectDir;
   // One hook that throws must not lose what the others decided.
   const settled = await Promise.allSettled(hooks.map(async (hook) => runHook(hook, text, workdir, event)));
-  const results = settled.map(({ value, reason }, i) => value ?? { error: `${hooks[i].repo}: ${reason?.message}` });
+  const results = settled.map(({ value, reason }, i) => value ?? failure(hooks[i], reason?.message));
   errors.push(...results.flatMap((result) => result.error ?? []));
 
   const merged = merge(event, results.flatMap((result) => result.output ?? []), errors);

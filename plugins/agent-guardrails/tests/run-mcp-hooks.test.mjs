@@ -218,7 +218,7 @@ test("onFailure: block turns a crash, a timeout and a missing program into a blo
 });
 
 test("a hook with wrong args fails alone and does not hide another hook's deny", (t) => {
-  for (const args of [[1], "x", { 0: "x" }, [null]]) {
+  for (const args of [[1], "x", { 0: "x" }, [null], [{ toString: null }]]) {
     const dir = workspace(t);
     repo(dir, "deny", { sources: [decide("deny", "kept")] });
     repo(dir, "wrong", { sources: [""], handler: { command: "true", args } });
@@ -227,9 +227,11 @@ test("a hook with wrong args fails alone and does not hide another hook's deny",
     assert.match(out.hookSpecificOutput.permissionDecisionReason, /kept/);
     assert.match(out.systemMessage, /wrong.*args/);
   }
-  const dir = workspace(t);
-  repo(dir, "strict", { sources: [""], handler: { command: "true", args: [1], onFailure: "block" } });
-  assert.equal(run(dir).out?.hookSpecificOutput.permissionDecision, "deny");
+  for (const handler of [{ command: "true", args: [1] }, { command: "true", args: { toString: null } }, { command: "a\0b" }]) {
+    const dir = workspace(t);
+    repo(dir, "strict", { sources: [""], handler: { ...handler, onFailure: "block" } });
+    assert.equal(run(dir).out?.hookSpecificOutput.permissionDecision, "deny", JSON.stringify(handler));
+  }
 });
 
 test("a path with replacement patterns is filled in as it is", (t) => {
