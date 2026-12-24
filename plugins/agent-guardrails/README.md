@@ -34,7 +34,10 @@ With `"mcpHooks": true`, the plugin reads the `command` hooks for the called MCP
 
 - **Several answers**: a deny wins over an ask. Reasons and added context are joined.
 - **Not passed on**: `allow` and `updatedInput`. Claude Code leaves a repository's permission settings out of these sessions, so a clone cannot approve or change a call here either.
-- **Failures**: a hook that crashes or runs longer than 50 seconds is reported and does not block, as in Claude Code itself.
+- **Cloud sessions only**: nothing runs on your own computer. Claude Code loads the hooks there itself, after you trust the folder.
+- **Trust**: in a cloud session, a repository that Claude clones into a searched directory runs its hooks if it has opted in. Do not clone a repository you do not trust into a session that has this plugin.
+- **Failures**: a hook that crashes or runs longer than 50 seconds is reported and does not block, as in Claude Code itself. `"onFailure": "block"` on the hook makes it block.
+- **Not supported**: hooks with `if`, `async` or `asyncRewake`. They are reported and do not run.
 - **No second run**: set a value of your own in the same `settings.json`. Claude Code applies `env` and `hooks` together, so the plugin skips the repository when it finds that value in its environment.
 
 ```json

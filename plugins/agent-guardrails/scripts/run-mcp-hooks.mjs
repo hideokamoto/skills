@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 // from another hook would be lost with it.
 export const MAX_TIMEOUT_SECONDS = 50;
 const LOADED_MARKER = "AGENT_GUARDRAILS_SETTINGS";
+const UNSUPPORTED = ["if", "async", "asyncRewake"];
 const EVENTS = ["PreToolUse", "PostToolUse"];
 const EXACT_MATCHER = /^[A-Za-z0-9_\-\s,|]*$/;
 
@@ -61,44 +62,64 @@ function hooksFor(repo, event, tool) {
     .filter((group) => matches(group.matcher, tool))
     .flatMap((group) => group.hooks ?? [])
     .filter((handler) => handler.type === "command" && typeof handler.command === "string")
-    .map((handler) => ({ repo, handler }));
+    .map((handler) => ({ repo, handler, env: settings.env }));
 }
 
-function runHook({ repo, handler }, input, cwd) {
+/** Stdout as Claude Code reads it: one JSON object, or plain text that has no effect here. */
+function parseOutput(stdout) {
+  const text = stdout.trim();
+  return text.startsWith("{") && text.endsWith("}") ? JSON.parse(text) : undefined;
+}
+
+function runHook({ repo, handler, env }, input, cwd) {
   const seconds = Math.min(handler.timeout ?? MAX_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS);
+  const name = `${repo}: ${[handler.command, ...(handler.args ?? [])].join(" ")}`;
+  const unsupported = UNSUPPORTED.find((field) => handler[field]);
+  if (unsupported) return { error: `${name}: not run, "${unsupported}" is not supported` };
+
+  const failed = (what) =>
+    handler.onFailure === "block"
+      ? { output: { decision: "block", reason: `${name}: ${what}` } }
+      : { error: `${name}: ${what}` };
+  const fill = (text) => text.replaceAll("${CLAUDE_PROJECT_DIR}", repo);
+  const [file, args] = handler.args
+    ? [fill(handler.command), handler.args.map(fill)]
+    : ["sh", ["-c", handler.command]];
+
   return new Promise((resolve) => {
     // A process group of its own, so that a timeout also stops what the shell started.
-    const child = spawn("sh", ["-c", handler.command], {
+    const child = spawn(file, args, {
       cwd,
       detached: true,
-      env: { ...process.env, CLAUDE_PROJECT_DIR: repo },
+      env: { ...process.env, ...env, CLAUDE_PROJECT_DIR: repo },
     });
     let stdout = "";
     let stderr = "";
-    let timedOut = false;
     child.stdout.setEncoding("utf8").on("data", (chunk) => (stdout += chunk));
     child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
     const timer = setTimeout(() => {
-      timedOut = true;
       try {
         process.kill(-child.pid, "SIGKILL");
       } catch {
         // It ended by itself in the meantime.
       }
+      // "close" waits for every holder of the pipes, also one that left the group.
+      child.stdout.destroy();
+      child.stderr.destroy();
+      resolve(failed(`timed out after ${seconds}s`));
     }, seconds * 1000);
     child.on("error", (error) => {
       clearTimeout(timer);
-      resolve({ error: `${repo}: ${handler.command}: ${error.message}` });
+      resolve(failed(error.message));
     });
     child.on("close", (code) => {
       clearTimeout(timer);
-      if (timedOut) return resolve({ error: `${repo}: ${handler.command}: timed out after ${seconds}s` });
       if (code === 2) return resolve({ output: { decision: "block", reason: stderr.trim() || "Blocked by a hook." } });
-      if (code !== 0) return resolve({ error: `${repo}: ${handler.command}: exit code ${code}\n${stderr.trim()}` });
+      if (code !== 0) return resolve(failed(`exit code ${code}\n${stderr.trim()}`));
       try {
-        resolve({ output: JSON.parse(stdout) });
-      } catch {
-        resolve({}); // Claude Code does not show plain text from these events to Claude either.
+        resolve({ output: parseOutput(stdout) });
+      } catch (error) {
+        resolve(failed(`its output is not valid JSON: ${error.message}`));
       }
     });
     child.stdin.on("error", () => {}); // The hook may exit without reading its input.
@@ -140,6 +161,9 @@ export function merge(event, outputs, errors) {
 }
 
 async function main() {
+  // Only in the cloud. On a person's own computer Claude Code loads these hooks itself, after
+  // the person trusts the folder, and a clone in a subdirectory must not get around that.
+  if (process.env.CLAUDE_CODE_REMOTE !== "true") return;
   const text = fs.readFileSync(0, "utf8");
   const { hook_event_name: event, tool_name: tool, cwd } = JSON.parse(text);
   if (!EVENTS.includes(event) || !tool?.startsWith("mcp__")) return;

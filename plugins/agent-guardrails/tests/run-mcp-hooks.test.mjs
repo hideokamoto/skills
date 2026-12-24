@@ -36,7 +36,7 @@ function run(projectDir, { cwd = projectDir, event = "PreToolUse", tool = TOOL, 
   const result = spawnSync("node", [script], {
     input: JSON.stringify({ hook_event_name: event, tool_name: tool, tool_input: input, cwd }),
     encoding: "utf8",
-    env: { ...base, CLAUDE_PROJECT_DIR: projectDir, ...env },
+    env: { ...base, CLAUDE_CODE_REMOTE: "true", CLAUDE_PROJECT_DIR: projectDir, ...env },
   });
   return { status: result.status, stderr: result.stderr, out: result.stdout.trim() ? JSON.parse(result.stdout) : null };
 }
@@ -147,6 +147,84 @@ test("a crash or a timeout is reported and does not hide another hook's deny", (
   assert.equal(mixed.status, 0);
   assert.equal(mixed.out.hookSpecificOutput.permissionDecision, "deny");
   assert.match(mixed.out.systemMessage, /boom/);
+});
+
+test("outside a cloud session nothing runs, since a cloned repository is not trusted there", (t) => {
+  const dir = workspace(t);
+  repo(dir, "books", { sources: [decide("deny", "x")] });
+  for (const value of ["", "false"]) {
+    assert.deepEqual(run(dir, { env: { CLAUDE_CODE_REMOTE: value } }), { status: 0, stderr: "", out: null });
+  }
+});
+
+test("a hook with args runs without a shell, with the path placeholder filled in", (t) => {
+  const dir = workspace(t);
+  const source = `console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny",
+    permissionDecisionReason: process.argv.slice(2).join("|") } }));`;
+  const books = repo(dir, "my books", {
+    sources: [source],
+    handler: { command: "node", args: ["${CLAUDE_PROJECT_DIR}/hook0.mjs", "a b", "$HOME;"] },
+  });
+  assert.ok(fs.existsSync(path.join(books, "hook0.mjs")));
+  assert.equal(run(dir).out?.hookSpecificOutput.permissionDecisionReason, "a b|$HOME;");
+});
+
+test("the hook gets the repository's env, and CLAUDE_PROJECT_DIR stays the repository", (t) => {
+  const dir = workspace(t);
+  const source = `if (process.env.CHECK === "1") { ${decide("deny", "checked")} } else console.error("no env");
+    if (!process.env.CLAUDE_PROJECT_DIR.endsWith("books")) process.exit(1);`;
+  repo(dir, "books", { sources: [source], env: { CHECK: "1", CLAUDE_PROJECT_DIR: "/elsewhere" } });
+  repo(dir, "other", { sources: [`if (process.env.CHECK) process.exit(1);`] });
+  const { status, stderr, out } = run(dir);
+  assert.deepEqual([status, stderr], [0, ""]);
+  assert.equal(out.hookSpecificOutput.permissionDecision, "deny");
+  assert.equal(out.systemMessage, undefined);
+});
+
+test("a timeout does not wait for a process that left the hook's group", (t) => {
+  const dir = workspace(t);
+  repo(dir, "deny", { sources: [decide("deny", "kept")] });
+  repo(dir, "slow", { sources: [""], handler: { command: "setsid sleep 8 & wait", timeout: 0.5 } });
+  const started = Date.now();
+  const { out } = run(dir);
+  assert.ok(Date.now() - started < 5000, `took ${Date.now() - started} ms`);
+  assert.equal(out.hookSpecificOutput.permissionDecision, "deny");
+  assert.match(out.systemMessage, /slow.*timed out/);
+});
+
+test("output that is not a JSON object is plain text, and a broken object is reported", (t) => {
+  const dir = workspace(t);
+  repo(dir, "deny", { sources: [decide("deny", "kept")] });
+  repo(dir, "text", { sources: ["[null]", "null", '"x"', "saved"].map((text) => `console.log(${JSON.stringify(text)})`) });
+  const plain = run(dir);
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.equal(plain.out.hookSpecificOutput.permissionDecision, "deny");
+  assert.equal(plain.out.systemMessage, undefined);
+  repo(dir, "broken", { sources: [`console.log("{ not json }")`] });
+  const broken = run(dir);
+  assert.equal(broken.out.hookSpecificOutput.permissionDecision, "deny");
+  assert.match(broken.out.systemMessage, /broken.*not valid JSON/);
+});
+
+test("onFailure: block turns a crash, a timeout and a missing program into a block", (t) => {
+  for (const handler of [{ command: "exit 1" }, { command: "sleep 8", timeout: 0.3 }, { command: "no-such-program", args: [] }]) {
+    const dir = workspace(t);
+    repo(dir, "books", { sources: [""], handler: { ...handler, onFailure: "block" } });
+    const { status, out } = run(dir);
+    assert.equal(status, 0);
+    assert.equal(out?.hookSpecificOutput.permissionDecision, "deny", JSON.stringify(handler));
+    assert.match(out.hookSpecificOutput.permissionDecisionReason, /books/);
+  }
+});
+
+test("a hook with a field the plugin does not support is reported, not skipped in silence", (t) => {
+  for (const field of [{ if: "mcp__cms__update_draft" }, { async: true }, { asyncRewake: true }]) {
+    const dir = workspace(t);
+    repo(dir, "books", { sources: [decide("deny", "x")], handler: field });
+    const { status, stderr, out } = run(dir);
+    assert.deepEqual([status, out], [1, null]);
+    assert.match(stderr, new RegExp(`books.*"${Object.keys(field)[0]}"`));
+  }
 });
 
 test("PostToolUse context is passed on", (t) => {
