@@ -39,12 +39,15 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 gate=$(node -e '
 const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+if (c.gate === undefined && c.mcpHooks === true) process.exit(0);
 if (typeof c.gate !== "string" || c.gate.trim() === "") process.exit(3);
 process.stdout.write(c.gate);
 ' "$config") || {
 	echo "agent-guardrails: $config has no non-empty \"gate\" string. The gate did not run." >&2
 	exit 1
 }
+# The repository opted in to the MCP hooks only (scripts/run-mcp-hooks.mjs).
+[ -n "$gate" ] || exit 0
 
 if ! git rev-parse --git-dir >/dev/null 2>&1; then
 	echo "agent-guardrails: $root is not a git repository. The gate did not run." >&2

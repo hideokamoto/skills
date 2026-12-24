@@ -45,7 +45,7 @@ Claude Code のプラグインは `plugins/` に置き、[`.claude-plugin/market
 
 | プラグイン | 説明 | ライセンス |
 |--------|-------------|---------|
-| [`agent-guardrails`](./plugins/agent-guardrails/) | リポジトリのゲートのコマンドが失敗している間、Claude がターンを終えられないようにする Stop hook と、Claude Code がエラーを出さずに受け入れてしまう `.claude/settings.json` の誤り（発火しない hook、広すぎる permission ルール）の検査。リポジトリは `.claude/guardrails.json` を置いて有効にする。 | MIT |
+| [`agent-guardrails`](./plugins/agent-guardrails/) | リポジトリのゲートのコマンドが失敗している間、Claude がターンを終えられないようにする Stop hook と、Claude Code がエラーを出さずに受け入れてしまう `.claude/settings.json` の誤り（発火しない hook、広すぎる permission ルール）の検査。Claude Code がリポジトリの hook を動かさない Project のスレッドと複数リポジトリのクラウドセッションで、MCP ツール用の hook を代わりに動かす。リポジトリは `.claude/guardrails.json` を置いて有効にする。 | MIT |
 
 Claude Code（2.1.275 以降）では:
 

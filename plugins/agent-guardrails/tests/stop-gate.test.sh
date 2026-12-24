@@ -99,6 +99,12 @@ echo '{}' >"$repo/.claude/guardrails.json"
 run_gate "$repo" '{"stop_hook_active":false}'
 check "guardrails.json without gate exits 1" 1 "$status"
 
+# 9b. A repository that opts in to the MCP hooks only: the Stop gate stays out of the way.
+echo '{"mcpHooks": true}' >"$repo/.claude/guardrails.json"
+run_gate "$repo" '{"stop_hook_active":false}'
+check "mcpHooks without gate exits 0" 0 "$status"
+check "mcpHooks without gate prints nothing" "" "$stdout$(cat "$work/stderr")"
+
 echo '{"gate": "sh test.sh"}' >"$repo/.claude/guardrails.json"
 
 # 10. A cloud session with several repositories starts above the clones. The input's cwd

@@ -45,7 +45,7 @@ Claude Code plugins live under `plugins/` and are listed in [`.claude-plugin/mar
 
 | Plugin | Description | License |
 |--------|-------------|---------|
-| [`agent-guardrails`](./plugins/agent-guardrails/) | A Stop hook that keeps Claude from ending its turn while the repository's gate command fails, and a checker for `.claude/settings.json` mistakes that Claude Code accepts silently (hooks that never fire, permission rules that match too much). A repository opts in with `.claude/guardrails.json`. | MIT |
+| [`agent-guardrails`](./plugins/agent-guardrails/) | A Stop hook that keeps Claude from ending its turn while the repository's gate command fails, and a checker for `.claude/settings.json` mistakes that Claude Code accepts silently (hooks that never fire, permission rules that match too much). Also runs a repository's own MCP tool hooks in project threads and multi-repository cloud sessions, where Claude Code skips them. A repository opts in with `.claude/guardrails.json`. | MIT |
 
 In Claude Code (2.1.275 or later):
 

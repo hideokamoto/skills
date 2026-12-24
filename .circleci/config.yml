@@ -54,8 +54,8 @@ jobs:
           name: Stop gate tests
           command: bash plugins/agent-guardrails/tests/stop-gate.test.sh
       - run:
-          name: Settings check tests
-          command: node --test plugins/agent-guardrails/tests/check-settings.test.mjs
+          name: Settings check and MCP hook tests
+          command: node --test plugins/agent-guardrails/tests/*.test.mjs
 
   wordpress-handbook-smoke:
     executor: python
@@ -77,4 +77,6 @@ workflows:
           requires:
             - frontmatter
             - readme-consistency
+            - plugins
+            - agent-guardrails-tests
             - wordpress-handbook-smoke

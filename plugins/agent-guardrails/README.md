@@ -1,16 +1,17 @@
 # agent-guardrails
 
-A Claude Code plugin with two checks for repositories where Claude writes code:
+A Claude Code plugin with three checks for repositories where Claude works:
 
 - **Stop gate**: a `Stop` hook that keeps Claude from ending its turn while the repository's gate command fails. The failure output goes back to Claude, which then fixes the code.
+- **MCP hooks**: runs a repository's own `PreToolUse` and `PostToolUse` hooks for MCP tools in the cloud sessions that do not load `.claude/settings.json`: project threads, and sessions with several repositories.
 - **Settings check**: `scripts/check-settings.mjs` reports mistakes in `.claude/settings.json` that Claude Code accepts without complaint: hooks that never fire and permission rules that match more than they appear to.
 
 ## Opt a repository in
 
-The plugin's hook runs in every repository where the plugin is enabled, and does nothing until a repository commits `.claude/guardrails.json`:
+The plugin's hooks run in every repository where the plugin is enabled, and do nothing until a repository commits `.claude/guardrails.json`. Both keys are optional:
 
 ```json
-{ "gate": "pnpm run validate" }
+{ "gate": "pnpm run validate", "mcpHooks": true }
 ```
 
 `gate` is a shell command run from the root of the repository Claude is working in: the hook takes the `cwd` from its input, which follows Claude into a worktree and after a `cd`, and falls back to `CLAUDE_PROJECT_DIR`. Pick checks that finish in seconds to a couple of minutes (lint, typecheck, unit tests); leave slow builds to CI. If the repository has a `flake.nix` and `nix develop` works, the command runs inside the dev shell.
@@ -24,6 +25,21 @@ The plugin's hook runs in every repository where the plugin is enabled, and does
 5. When Claude stops again on the same failing tree, the gate lets it through. A failure caused by the environment, such as a service that cannot be reached, then ends the turn instead of looping.
 
 It always prints a line to stdout before exiting 2. Claude Code treats exit 2 with empty stdout and "No such file" in stderr as a missing hook script and does not block, and test output can contain that text.
+
+## What the MCP hooks do
+
+Claude Code [does not run a repository's hooks](https://code.claude.com/docs/en/claude-projects.md) in a project's cloud threads, nor in a cloud session with several repositories. A hook that checks an article before an MCP tool saves it is skipped there without a message. Hooks of a plugin that is enabled for the claude.ai account do run.
+
+With `"mcpHooks": true`, the plugin reads the `command` hooks for the called MCP tool from the repository's `.claude/settings.json` and runs them with the same input, with `CLAUDE_PROJECT_DIR` set to that repository. It looks in the session's directory, the directories directly below it, and the repository around the current directory.
+
+- **Several answers**: a deny wins over an ask. Reasons and added context are joined.
+- **Not passed on**: `allow` and `updatedInput`. Claude Code leaves a repository's permission settings out of these sessions, so a clone cannot approve or change a call here either.
+- **Failures**: a hook that crashes or runs longer than 50 seconds is reported and does not block, as in Claude Code itself.
+- **No second run**: set a value of your own in the same `settings.json`. Claude Code applies `env` and `hooks` together, so the plugin skips the repository when it finds that value in its environment.
+
+```json
+{ "env": { "AGENT_GUARDRAILS_SETTINGS": "my-repository" }, "hooks": { } }
+```
 
 ## What the settings check reports
 
@@ -51,7 +67,7 @@ A plugin cannot ship permission rules, so `permissions.deny` and `permissions.as
 
 ## Limits
 
-- `node` must be on `PATH`; the hook reads `.claude/guardrails.json` with it.
+- `node` must be on `PATH`; the hooks read `.claude/guardrails.json` with it.
 - In a cloud session with several repositories, the session starts above the clones. The gate then runs only for the repository in the input's `cwd`, that is, the one Claude last `cd`-ed into. The tests cover this with a fake input; it has not been tried in a real cloud session.
 - Bash permission rules are not a security boundary. A rule anchored at the executable does not catch `bash -c '...'` or an absolute path.
 
@@ -59,5 +75,5 @@ A plugin cannot ship permission rules, so `permissions.deny` and `permissions.as
 
 ```bash
 bash plugins/agent-guardrails/tests/stop-gate.test.sh
-node --test plugins/agent-guardrails/tests/check-settings.test.mjs
+node --test plugins/agent-guardrails/tests/*.test.mjs
 ```
