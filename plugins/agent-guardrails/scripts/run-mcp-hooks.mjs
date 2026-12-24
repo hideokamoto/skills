@@ -65,15 +65,34 @@ function hooksFor(repo, event, tool) {
     .map((handler) => ({ repo, handler, env: settings.env }));
 }
 
-/** Stdout as Claude Code reads it: one JSON object, or plain text that has no effect here. */
-function parseOutput(stdout) {
-  const text = stdout.trim();
-  return text.startsWith("{") && text.endsWith("}") ? JSON.parse(text) : undefined;
+const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** What is wrong with the fields that merge reads, or undefined. */
+function invalidField(output, event) {
+  const specific = output.hookSpecificOutput;
+  if (specific !== undefined && !(isObject(specific) && specific.hookEventName === event)) return "hookSpecificOutput";
+  const { permissionDecision, permissionDecisionReason, additionalContext } = specific ?? {};
+  const { decision, reason, systemMessage, stopReason } = output;
+  if (![undefined, "allow", "deny", "ask"].includes(permissionDecision)) return "permissionDecision";
+  if (![undefined, "approve", "block"].includes(decision)) return "decision";
+  if (![undefined, true, false].includes(output.continue)) return "continue";
+  const texts = { permissionDecisionReason, additionalContext, reason, systemMessage, stopReason };
+  return Object.keys(texts).find((key) => texts[key] !== undefined && typeof texts[key] !== "string");
 }
 
-function runHook({ repo, handler, env }, input, cwd) {
+/** Stdout as Claude Code reads it: one JSON object, or plain text that has no effect here. */
+function parseOutput(stdout, event) {
+  const text = stdout.trim();
+  if (!text.startsWith("{") || !text.endsWith("}")) return undefined;
+  const output = JSON.parse(text);
+  const field = invalidField(output, event);
+  if (field) throw new Error(`"${field}" has a value that is not supported`);
+  return output;
+}
+
+function runHook({ repo, handler, env }, input, cwd, event) {
   const seconds = Math.min(handler.timeout ?? MAX_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS);
-  const name = `${repo}: ${[handler.command, ...(handler.args ?? [])].join(" ")}`;
+  const name = `${repo}: ${[handler.command].concat(handler.args ?? []).join(" ")}`;
   const unsupported = UNSUPPORTED.find((field) => handler[field]);
   if (unsupported) return { error: `${name}: not run, "${unsupported}" is not supported` };
 
@@ -81,7 +100,11 @@ function runHook({ repo, handler, env }, input, cwd) {
     handler.onFailure === "block"
       ? { output: { decision: "block", reason: `${name}: ${what}` } }
       : { error: `${name}: ${what}` };
-  const fill = (text) => text.replaceAll("${CLAUDE_PROJECT_DIR}", repo);
+  if (handler.args !== undefined && !(Array.isArray(handler.args) && handler.args.every((arg) => typeof arg === "string"))) {
+    return failed("args must be a list of strings");
+  }
+  // A function, since a replacement string gives "$&" and "$$" a meaning.
+  const fill = (text) => text.replaceAll("${CLAUDE_PROJECT_DIR}", () => repo);
   const [file, args] = handler.args
     ? [fill(handler.command), handler.args.map(fill)]
     : ["sh", ["-c", handler.command]];
@@ -115,12 +138,17 @@ function runHook({ repo, handler, env }, input, cwd) {
     child.on("close", (code) => {
       clearTimeout(timer);
       if (code === 2) return resolve({ output: { decision: "block", reason: stderr.trim() || "Blocked by a hook." } });
-      if (code !== 0) return resolve(failed(`exit code ${code}\n${stderr.trim()}`));
+      let output;
       try {
-        resolve({ output: parseOutput(stdout) });
+        output = parseOutput(stdout, event);
       } catch (error) {
-        resolve(failed(`its output is not valid JSON: ${error.message}`));
+        return resolve(failed(`its output is not valid JSON for a hook: ${error.message}`));
       }
+      // Valid JSON decides whatever the exit code, unless the hook asks to block on failure.
+      if (code !== 0 && (!output || handler.onFailure === "block")) {
+        return resolve(failed(`exit code ${code}\n${stderr.trim()}`));
+      }
+      resolve({ output });
     });
     child.stdin.on("error", () => {}); // The hook may exit without reading its input.
     child.stdin.end(input);
@@ -148,6 +176,12 @@ export function merge(event, outputs, errors) {
   } else if (blocks.length > 0) {
     result.decision = "block";
     result.reason = joined(blocks);
+  }
+
+  const stop = outputs.filter((output) => output.continue === false);
+  if (stop.length > 0) {
+    result.continue = false;
+    result.stopReason = joined(stop.map((output) => output.stopReason));
   }
 
   const context = joined(specific.map((s) => s.additionalContext));
@@ -179,7 +213,9 @@ async function main() {
     }
   });
   const workdir = cwd && fs.existsSync(cwd) ? cwd : projectDir;
-  const results = await Promise.all(hooks.map((hook) => runHook(hook, text, workdir)));
+  // One hook that throws must not lose what the others decided.
+  const settled = await Promise.allSettled(hooks.map(async (hook) => runHook(hook, text, workdir, event)));
+  const results = settled.map(({ value, reason }, i) => value ?? { error: `${hooks[i].repo}: ${reason?.message}` });
   errors.push(...results.flatMap((result) => result.error ?? []));
 
   const merged = merge(event, results.flatMap((result) => result.output ?? []), errors);

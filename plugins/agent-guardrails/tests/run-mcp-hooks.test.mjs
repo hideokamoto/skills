@@ -217,6 +217,52 @@ test("onFailure: block turns a crash, a timeout and a missing program into a blo
   }
 });
 
+test("a hook with wrong args fails alone and does not hide another hook's deny", (t) => {
+  for (const args of [[1], "x", { 0: "x" }, [null]]) {
+    const dir = workspace(t);
+    repo(dir, "deny", { sources: [decide("deny", "kept")] });
+    repo(dir, "wrong", { sources: [""], handler: { command: "true", args } });
+    const { status, out } = run(dir);
+    assert.equal(status, 0, JSON.stringify(args));
+    assert.match(out.hookSpecificOutput.permissionDecisionReason, /kept/);
+    assert.match(out.systemMessage, /wrong.*args/);
+  }
+  const dir = workspace(t);
+  repo(dir, "strict", { sources: [""], handler: { command: "true", args: [1], onFailure: "block" } });
+  assert.equal(run(dir).out?.hookSpecificOutput.permissionDecision, "deny");
+});
+
+test("a path with replacement patterns is filled in as it is", (t) => {
+  const dir = workspace(t);
+  repo(dir, "books$&$$", { sources: [decide("deny", "found")], handler: { command: "node", args: ["${CLAUDE_PROJECT_DIR}/hook0.mjs"] } });
+  assert.equal(run(dir).out?.hookSpecificOutput.permissionDecisionReason, "found");
+});
+
+test("output with a wrong field is a failure, so onFailure: block applies", (t) => {
+  const specific = (fields) => ({ hookSpecificOutput: { hookEventName: "PreToolUse", ...fields } });
+  const wrong = [
+    specific({ permissionDecision: "denny" }),
+    specific({ permissionDecision: "deny", permissionDecisionReason: 1 }),
+    specific({ additionalContext: ["x"] }),
+    { hookSpecificOutput: "deny" },
+    { decision: "blok" },
+    { decision: "block", reason: {} },
+    { systemMessage: 1 },
+    { hookSpecificOutput: { permissionDecision: "deny" } },
+    specific({ permissionDecision: "defer" }),
+  ];
+  for (const output of wrong) {
+    const source = `console.log(${JSON.stringify(JSON.stringify(output))})`;
+    const dir = workspace(t);
+    repo(dir, "books", { sources: [source] });
+    const reported = run(dir);
+    assert.deepEqual([reported.status, reported.out], [1, null], JSON.stringify(output));
+    const strict = workspace(t);
+    repo(strict, "books", { sources: [source], handler: { onFailure: "block" } });
+    assert.equal(run(strict).out?.hookSpecificOutput.permissionDecision, "deny", JSON.stringify(output));
+  }
+});
+
 test("a hook with a field the plugin does not support is reported, not skipped in silence", (t) => {
   for (const field of [{ if: "mcp__cms__update_draft" }, { async: true }, { asyncRewake: true }]) {
     const dir = workspace(t);
@@ -224,6 +270,25 @@ test("a hook with a field the plugin does not support is reported, not skipped i
     const { status, stderr, out } = run(dir);
     assert.deepEqual([status, out], [1, null]);
     assert.match(stderr, new RegExp(`books.*"${Object.keys(field)[0]}"`));
+  }
+});
+
+test("a JSON decision counts whatever the exit code, unless onFailure is block", (t) => {
+  const source = `${decide("deny", "from json")} process.exitCode = 1;`;
+  const dir = workspace(t);
+  repo(dir, "books", { sources: [source] });
+  assert.equal(run(dir).out?.hookSpecificOutput.permissionDecisionReason, "from json");
+  const strict = workspace(t);
+  repo(strict, "books", { sources: [`${decide("allow", "x")} process.exitCode = 1;`], handler: { onFailure: "block" } });
+  assert.equal(run(strict).out?.hookSpecificOutput.permissionDecision, "deny");
+});
+
+test("continue: false is passed on with its reason", (t) => {
+  for (const event of ["PreToolUse", "PostToolUse"]) {
+    const dir = workspace(t);
+    repo(dir, "books", { event, sources: [`console.log(JSON.stringify({ continue: false, stopReason: "stop here" }))`] });
+    const { out } = run(dir, { event });
+    assert.deepEqual([out?.continue, out?.stopReason], [false, "stop here"]);
   }
 });
 
