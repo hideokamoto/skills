@@ -82,7 +82,7 @@ switch (event.type) {
 ```
 
 - **予約と解約を取り違えない**: 期間末の解約を予約した時点で届くのは `customer.subscription.updated`。ここでは受付メールや画面表示だけにして、何も消さない。
-- **契約し直した顧客を巻き込まない**: Webhook は遅れたり、再送されたりする。利用停止や共有データの削除の前に、同じ顧客に別の有効な契約が無いかを Stripe で確かめる。解約した契約の ID だけを見て顧客を無料プランに戻すと、新しい契約の利用まで止まる。
+- **契約し直した顧客を巻き込まない**: 解約した契約の ID だけを見て顧客を無料プランに戻すと、その後に始めた新しい契約の利用まで止まる。利用停止や共有データの削除を実行する直前に、同じ顧客に別の有効な契約が無いかを Stripe で確かめる。猶予を置いて削除する場合も、予約した時点ではなく削除の直前に確かめる。
 - **手動でも動かせるようにする**: 後処理は契約 ID を渡せば動く 1 つの関数にし、管理用のコマンドや画面からも呼べるようにする。Webhook の失敗や、過去に漏れた顧客の後始末に使う。
 - **元に戻せない削除は解約の理由で分ける**: 利用停止とプランの変更は、どの入口の解約でも必ず行う。ファイルの削除のように元に戻せない処理は、未払いでの自動解約でも即時に動かすのか、猶予を置くのかを「決めてほしいこと」に挙げる。カードの期限切れだけで全データを失う顧客が出るため。理由は `cancellation_details.reason`（`cancellation_requested` / `payment_failed` / `payment_disputed`）で分かる。
 
@@ -102,6 +102,8 @@ switch (event.type) {
 | `past_due` のまま | 追加の解約イベントは無い | いつ止めるかを自分で決める |
 | 一時停止する | `customer.subscription.paused` | 利用を止め、`customer.subscription.resumed` で戻す。一時停止できない契約は代わりに解約されるので、上の後処理も要る |
 
+Stripe はイベントの順序を保証せず、遅延や再送もある。上の表のイベントはきっかけとして受け取り、利用を止めるか戻すかは、その時点で Stripe から取り直した契約の `status` で決める。`resumed` の後に遅れて届いた `paused` で、支払い済みの顧客を止めないため。
+
 解約すると、未払いの請求書の自動回収が止まる。止まる範囲は公式の 2 ページで食い違い、解約ガイドは解約した契約の請求書、API リファレンスは顧客の確定済みの請求書すべてと書いている。複数の契約を持つ顧客では、残る契約の請求書も確かめ、回収を続けるものは手動で再開する。
 
 ## 終える前に確かめる
@@ -120,6 +122,7 @@ switch (event.type) {
 - https://docs.stripe.com/billing/subscriptions/cancel.md
 - https://docs.stripe.com/api/subscriptions/cancel.md
 - https://docs.stripe.com/billing/subscriptions/webhooks.md
+- https://docs.stripe.com/webhooks.md
 - https://docs.stripe.com/billing/revenue-recovery/smart-retries.md
 - https://docs.stripe.com/billing/revenue-recovery/smart-retries/pause-on-payment-failure.md
 - https://docs.stripe.com/billing/subscriptions/billing-mode/compare.md
