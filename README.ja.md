@@ -19,6 +19,7 @@ AI コーディングエージェント（Claude Code・Cursor・Codex など `S
 | [`research-handoff`](./skills/research-handoff/) | 調査・分析の依頼で、着手前に「結論を誰が出すか・前提知識の仮定・渡し方」を宣言し、成果物の書式をスクリプト（`check_handoff.py`）で検査します。読みにくさへの不満が来たときの出し直しにも使います。 | MIT |
 | [`stop-and-align`](./skills/stop-and-align/) | 出力への否定や訂正を受けたとき、新しい作業に進まず、いま理解している要求を差し出して確認を待ちます。 | MIT |
 | [`npm-circleci-release-setup`](./skills/npm-circleci-release-setup/) | npm 公開ライブラリに、hideokamoto/circleci-configurations の config source 方式で CircleCI の validate / npm publish パイプラインを構築し、semantic-release・npm Trusted Publisher（trustci）・commitlint + husky まで整備します。手順の順序は固定で、ユーザー確認の停止点を持ちます。 | MIT |
+| [`stripe-subscription-cancellation`](./skills/stripe-subscription-cancellation/) | Stripe のサブスクリプション解約を設計・実装・レビューするときの判断を渡します。いつ解約するか（即時・期間末・問い合わせによる手動）、返金や規約の扱い、Dashboard や未払いでの解約でも漏れない後処理の置き場所を決めます。 | MIT |
 
 各スキルディレクトリは `SKILL.md` の frontmatter に個別の `license` を持つ場合があります。このリポジトリ直下の [LICENSE](./LICENSE)（MIT）と異なる場合は、そのスキルディレクトリ自身のライセンスが優先されます。
 
@@ -37,7 +38,7 @@ npx skills add hideokamoto/skills --skill <skill-name>
 npx skills add hideokamoto/skills --list
 ```
 
-`<skill-name>` には `wordpress-handbook` / `circleci-cli` / `cursor-chunk-sidecar-setup` / `claude-web-chunk-sidecar-setup` / `export-session-log` / `dialogic-learning-style` / `research-handoff` / `stop-and-align` / `npm-circleci-release-setup` のいずれかが入ります。
+`<skill-name>` には `wordpress-handbook` / `circleci-cli` / `cursor-chunk-sidecar-setup` / `claude-web-chunk-sidecar-setup` / `export-session-log` / `dialogic-learning-style` / `research-handoff` / `stop-and-align` / `npm-circleci-release-setup` / `stripe-subscription-cancellation` のいずれかが入ります。
 
 ## プラグイン
 
